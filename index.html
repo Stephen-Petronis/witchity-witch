@@ -533,6 +533,10 @@ const Rec = (() => {
   add('b',[[[0,0],[0,1],[0,0.5],...lb.slice(1)]]);
   add('t',[[[0.35,0],[0.35,0.85],[0.45,1],[0.7,0.95]],[[0,0.3],[0.75,0.3]]]);
   add('t',[[[0.35,0],[0.35,1]],[[0,0.3],[0.7,0.3]]]);
+  add('a',[arc(0.42,0.62,0.38,0.36,0,PI*2,24),[[0.8,0.3],[0.8,1]]]);
+  add('e',[[[0,0.6],[1,0.6]],arc(0.5,0.6,0.5,0.4,0,-PI*1.85,24)]);
+  add('h',[[[0,0],[0,1]],[[0,0.6],...arc(0.4,0.6,0.4,0.4,PI,0,14),[0.8,1]]]);
+  add('k',[[[0,0],[0,1]],[[0.8,0.1],[0,0.6]],[[0.25,0.5],[0.8,1]]]);
   // five-point star for the Star Wand spell (one stroke; $P doesn't care where you start)
   const starPts=[0,2,4,1,3,0].map(i=>{const a=-PI/2+i*PI*2/5;return [0.5+0.5*Math.cos(a),0.52+0.5*Math.sin(a)];});
   add('*',[starPts]);
@@ -1073,7 +1077,7 @@ const POTION = {
   hats:['farmer','top','bonnet','chef','cap'],
   hatColors:['#3d8bff','#ff4a3d','#4fe06a','#a64dff','#ff9f1c','#2b2b3a'],
 };
-const PZ={idx:0,cur:null,added:[],phase:'mix',t:0,healed:0,chickens:0,flights:[],rects:null,usedFolks:[]};
+const PZ={idx:0,cur:null,added:[],phase:'mix',t:0,healed:0,chickens:0,flights:[],rects:null,usedFolks:[],usedCast:[]};
 G.team=G.team||[];G.flock=G.flock||[];   // healed friends and chicken-ified townsfolk, for later
 
 const rint=(a,b)=>a+Math.floor(Math.random()*(b-a+1));
@@ -1113,7 +1117,7 @@ function startPotion(){clearFx();
   G.state='potion';Sfx.stopMusic();
   ['endScreen','introScreen','titleScreen','hud','pad','shopEnd'].forEach(id=>$(id).hidden=true);
   $('potion').hidden=false;
-  PZ.idx=0;PZ.healed=0;PZ.chickens=0;
+  PZ.idx=0;PZ.healed=0;PZ.chickens=0;PZ.usedCast=[];
   nextCustomer();
 }
 function shopPalette(){return potionLevelCfg().colors.split('');}
@@ -1223,7 +1227,10 @@ const CAST=[
 // a big scroll for customers who don't hold one: it lies on the counter in front of them
 const SCROLL={img:new Image(),ready:false,par:{l:0.121,r:0.889,t:0.254,b:0.852}};
 SCROLL.img.onload=()=>{SCROLL.ready=true;};SCROLL.img.src='art/recipe-scroll.png';
-function pickCast(){let i;do{i=Math.floor(Math.random()*CAST.length);}while(i===PZ.lastCast&&CAST.length>1);PZ.lastCast=i;return i;}
+// one round is three customers, so nobody repeats inside a round; the pool refills only when everyone has been seen
+function pickCast(){let pool=CAST.map((_,k)=>k).filter(k=>!PZ.usedCast.includes(k));
+  if(!pool.length){PZ.usedCast=[];pool=CAST.map((_,k)=>k).filter(k=>k!==PZ.lastCast);}
+  const i=pool[rint(0,pool.length-1)];PZ.usedCast.push(i);PZ.lastCast=i;return i;}
 function placeRecipe(ox,oy,w,h,P){
   const el=$('recipe');if(!el)return;
   const pw=w*(P.r-P.l),ph=h*(P.b-P.t);
@@ -1594,6 +1601,7 @@ function renderFlight(){
   let g=ctx.createLinearGradient(0,0,0,hz);g.addColorStop(0,b.sky[0]);g.addColorStop(1,b.sky[1]);ctx.fillStyle=g;ctx.fillRect(0,0,W,hz+1);
   ctx.fillStyle='#ffecaa';ctx.beginPath();ctx.arc(W*0.78-camX*6,hz*0.35,Math.min(W,H)*0.06,0,7);ctx.fill();
   ctx.fillStyle=b.sky[0];ctx.beginPath();ctx.arc(W*0.78-camX*6+Math.min(W,H)*0.025,hz*0.33,Math.min(W,H)*0.055,0,7);ctx.fill();
+  if(G.state==='siege'&&SG.phase==='gate')drawGateTower(hz);
   g=ctx.createLinearGradient(0,hz,0,H);g.addColorStop(0,`rgb(${b.fog.join(',')})`);g.addColorStop(0.25,b.ground[1]);g.addColorStop(1,b.ground[0]);ctx.fillStyle=g;ctx.fillRect(0,hz,W,H-hz);
   // dirt path with moving stripes
   const P=(x,z)=>fproj(x,0,z);
@@ -2215,7 +2223,9 @@ const WORK=[
 const WORK_MAX=3;
 const PET_SYL=[['Zu','Mo','Bib','Snor','Pim','Quil','Nok','Fiz','Tof','Wib','Dor','Pu','Spro','Glim'],['ble','ry','po','ka','zz','fin','nip','ter']];
 const STAGE_NAME=['','Baby','Kid','Grown-up'];
-const TOWERS=[{name:'Tower 1',a:'A',b:'I'},{name:'Tower 2',a:'J',b:'R'},{name:'Tower 3',a:'S',b:'Z'}];
+// easy, hard-to-mix-up letters only. Letters with a clear lowercase form show up as little monsters too.
+const TOWERS=[{name:'Tower 1',letters:['A','E','F','H','L','T']},{name:'Tower 2',letters:['K','Y','V','X','L','M']},{name:'Tower 3',letters:['A','E','H','K','T','Y','F','V']}];
+const LOWER_OK={A:'a',E:'e',H:'h',K:'k',T:'t',Y:'y'};
 const keepDefault=()=>({coins:0,mats:{},food:{},wear:{hat:0,robe:0,wand:0,broom:0},owned:{hat:[0],robe:[0],wand:[0],broom:[0]},
   work:{wand:0,speed:0,acc:0,flight:0},nest:{food:{},count:0},cocoon:null,pets:[],attacks:0});
 function mergeKeep(s){const d=keepDefault();s=s||{};
@@ -2353,7 +2363,7 @@ $('partyScreen').addEventListener('click',e=>{const b=e.target.closest&&e.target
 
 /* ---------- School Under Attack: fly the castle walls, then trace the towers ---------- */
 const SG={phase:'',spawned:0,wallsTotal:8,spawnT:0,t:0,tower:0,next:0,letters:[],mons:[],zapped:0,done:false,doneT:0,note:null};
-function towerLetters(i){const t=TOWERS[i],out=[];for(let c=t.a.charCodeAt(0);c<=t.b.charCodeAt(0);c++)out.push(String.fromCharCode(c));return out;}
+function towerLetters(i){return TOWERS[i].letters.map(L=>LOWER_OK[L]&&Math.random()<0.5?LOWER_OK[L]:L);}
 function showAttackIntro(){clearFx();G.state='intro';G.introGo=startSiege;
   ['potion','shopEnd','endScreen','titleScreen','hud','pad','reportScreen','gradScreen','partyScreen','fireBtn','mush','sbook','spellCard'].forEach(id=>$(id).hidden=true);
   fillIntroCard('School Under Attack!','Help! Monsters are attacking the castle walls! Fly over the walls, then trace the magic letters in each tower to zap the monsters. Save the school!',null);
@@ -2369,7 +2379,16 @@ function startSiege(){clearFx();
 /* Between towers: fly along the castle top and steer through the windows between the ramparts.
    Windows can be low, middle or high, so sometimes you go around, through, or above. */
 function startFly(next){clearFx();G.state='siege';SG.phase='gate';SG.next=next;SG.t=0;SG.spawned=0;SG.spawnT=0.6;SG.gateTotal=5+2*next;FL.objs=[];
-  FL.banner={text:next===0?'Into the castle! Fly through the windows.':'Fly through the windows to the next tower!',t:2.6};}
+  FL.banner={text:next===0?'Ride the castle wall! Fly through the windows.':'Ride the wall around to the next tower!',t:2.6};}
+// the castle wall bends in one big curve from the gate to the tower; each window sits on that curve
+function wallCurveAt(u){return {x:1.9*Math.sin(u*PI*1.3)*(1-0.25*u), y:1.7+0.75*Math.sin(u*PI*2.2+0.5)};}
+// the big tower on the horizon grows as you get closer to it
+function drawGateTower(hz){const p=Math.min(1,SG.spawned/Math.max(1,SG.gateTotal)),s=Math.min(W,H);
+  const tw=s*(0.07+0.22*p),th=s*(0.12+0.5*p),x=W/2-tw/2,y=hz-th;
+  ctx.fillStyle=fogged('#8c8497',FLIGHT.zFar*(1-p*0.7));
+  ctx.fillRect(x,y,tw,th+s*0.02);
+  for(let i=0;i<5;i++)ctx.fillRect(x+i*tw/4.6,y-tw*0.12,tw*0.1,tw*0.12);
+  ctx.fillStyle='#ffd23a';ctx.fillRect(x+tw*0.45,y+th*0.2,tw*0.1,tw*0.18);}
 function startHome(){G.state='siege';SG.phase='home';SG.t=0;FL.objs=[];FL.banner={text:'Back to school!',t:3};}
 function startTower(i){clearFx();G.state='tower';SG.tower=i;SG.phase='tower';SG.done=false;SG.letters=towerLetters(i);FL.banner=null;
   // monsters stand on two evenly spaced rings around the tower roof
@@ -2413,7 +2432,8 @@ function updateSiege(dt){
   }else if(SG.phase==='gate'){
     SG.spawnT-=dt;
     if(SG.spawned<SG.gateTotal&&SG.spawnT<=0){SG.spawnT=1.5;SG.spawned++;
-      FL.objs.push({kind:'rampart',z:FLIGHT.zFar,gap:frand(-2.2,2.2),gw:1.5,gy:[0.9,1.7,2.5][Math.floor(Math.random()*3)],gh:1.2,done:false});}
+      const c=wallCurveAt((SG.spawned-1)/Math.max(1,SG.gateTotal-1));
+      FL.objs.push({kind:'rampart',z:FLIGHT.zFar,gap:c.x,gw:1.5,gy:c.y,gh:1.2,done:false});}
     for(const o of FL.objs){const pz=o.z;o.z-=11*dt;
       if(!o.done&&pz>0&&o.z<=0){o.done=true;
         const through=Math.abs(FL.px-o.gap)<=o.gw/2&&Math.abs(FL.py-o.gy)<=o.gh/2;
